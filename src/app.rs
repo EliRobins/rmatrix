@@ -9,17 +9,26 @@ use crossterm::{
     cursor, terminal, QueueableCommand,
 };
 
-use crate::ui::colors::{DEFAULT_LETTER_COLOR, GREY_LETTER_COLOR};
+use crate::ui::colors;
 
-pub fn process_keypress(key_code: KeyCode, app: &mut App) -> bool {
+pub fn process_keypress(key_code: KeyCode, stdout: &Stdout, app: &mut App) -> io::Result<bool> {
     let mut should_quit = false;
     const TPS_INCREMENT: f64 = 5.0;
 
-
     match key_code {
         KeyCode::Char('q') | KeyCode::Esc => should_quit = true,
-        KeyCode::Char('p') => app.state.paused = !app.state.paused,
-        KeyCode::Char('r') => app.state.rainbow = !app.state.rainbow,
+        KeyCode::Char('p') => {
+            if app.state.show_debug {
+                app.erase_debug(stdout)?;
+            }
+            app.state.paused = !app.state.paused;
+        },
+        KeyCode::Char('r') => {
+            if app.state.show_debug {
+                app.erase_debug(stdout)?;
+            }
+            app.state.rainbow = !app.state.rainbow;
+        },
         KeyCode::Char('[') => {
             let new_target_tps = f64::max(app.timer.get_target_tps() - TPS_INCREMENT, 5.0);
             app.set_tps(new_target_tps);
@@ -28,11 +37,17 @@ pub fn process_keypress(key_code: KeyCode, app: &mut App) -> bool {
             let new_target_tps = f64::min(app.timer.get_target_tps() + TPS_INCREMENT, 60.0);
             app.set_tps(new_target_tps);
         },
-        KeyCode::Char('f') => app.state.show_debug = !app.state.show_debug,
+        KeyCode::Char('f') => {
+            app.state.show_debug = !app.state.show_debug;
+            if !app.state.show_debug {
+                app.erase_debug(stdout)?;
+                app.debug_text = Vec::new();
+            }
+        },
         _ => {},
     }
 
-    should_quit
+    Ok(should_quit)
 }
 
 #[derive(Default, Copy, Clone, PartialEq, Eq)]
@@ -45,6 +60,7 @@ pub struct State {
 pub struct App {
     pub trails: Vec<Vec<(usize, usize)>>,
     pub buffer: Vec<(char, usize, usize, Color)>,
+    pub debug_text: Vec<(String, usize, usize, Color)>,
     pub timer: Timer,
     pub state: State,
 }
@@ -90,14 +106,14 @@ fn write_random_char(stdout: &Stdout, x: usize, y: usize, buffer: &mut Vec<(char
     let ch = rand_char(33, 127) as char;
     let color = match rainbow {
         true => rand_color((100, 100, 100), (200, 200, 200)),
-        false => DEFAULT_LETTER_COLOR
+        false => colors::DEFAULT_LETTER_COLOR
     };
     buffer.push((ch, x, y, color));
-    write_char(stdout, ch, x, y, GREY_LETTER_COLOR)
+    write_char(stdout, ch, x, y, colors::GREY_LETTER_COLOR)
 }
 
 fn write_blank(stdout: &Stdout, x: usize, y: usize) -> io::Result<()> {
-    write_char(stdout, ' ', x, y, DEFAULT_LETTER_COLOR)
+    write_char(stdout, ' ', x, y, colors::DEFAULT_LETTER_COLOR)
 }
 
 fn increment_start(stdout: &Stdout, col_trails: &mut Vec<(usize, usize)>, x: usize, i: usize) -> io::Result<()> {
@@ -112,24 +128,49 @@ fn increment_end(stdout: &Stdout, col_trails: &mut Vec<(usize, usize)>, x: usize
     Ok(())
 }
 
+fn draw_text(mut stdout: &Stdout, text: String, x: u16, y: u16, color: Color) -> io::Result<()> {
+    screen_bounded_move(stdout, x, y)?;
+    stdout.queue(style::Print(text.with(color)))?;
+    Ok(())
+}
+
 impl App {
     const MAX_TRAILS: usize = 4;
-    const MIN_TRAIL_HEIGHT: usize = 8;
-    const MAX_TRAIL_HEIGHT: usize = 17;
+    const MIN_TRAIL_HEIGHT: usize = 12;
+    const MAX_TRAIL_HEIGHT: usize = 23;
     const TRAIL_PROBABILITY_START: f64 = 0.05;
     const TRAIL_PROBABILITY_END:   f64 = 0.1;
-    pub const DEBUG: bool = false;
+    pub const DEBUG: bool = true;
 
     pub fn new(width: u16, tps: f64) -> Self {
         Self {
             trails: init_trails(width),
             buffer: Vec::new(),
+            debug_text: Vec::new(),
             timer: Timer::new(Some(tps_to_tick_length(tps))),
             state: State::default(),
         }
     }
 
-    pub fn resize(&mut self, width: u16, height: u16) {
+    pub fn draw_debug(&self, stdout: &Stdout) -> io::Result<()> {
+        for (s, x, y, color) in self.debug_text.clone() {
+            draw_text(stdout, s, x as u16, y as u16, color)?;
+        }
+
+        Ok(())
+    }
+
+    pub fn erase_debug(&self, stdout: &Stdout) -> io::Result<()> {
+        use std::iter;
+
+        for (s, x, y, color) in self.debug_text.clone() {
+            draw_text(stdout, iter::repeat(' ').take(s.len()).collect::<String>(), x as u16, y as u16, color)?;
+        }
+
+        Ok(())
+    }
+
+    pub fn resize(&mut self, stdout: &Stdout, width: u16, height: u16) -> io::Result<()> {
         let trails = &mut self.trails;
         let buffer = &mut self.buffer;
         let (width, height) = (width as usize, height as usize);
@@ -161,6 +202,12 @@ impl App {
                 buffer.remove(i);
             }
         }
+
+        if self.state.show_debug {
+            self.erase_debug(stdout)?;
+        }
+
+        Ok(())
     }
 
     pub fn tick(&mut self) -> bool {
@@ -188,7 +235,7 @@ impl App {
         let size = terminal::size()?;
         let (width, height) = (size.0 as usize, size.1 as usize);
 
-        for x in 0..width {
+        for x in (0..width).filter(|x| x % 2 == 0) {
             let col_trails_len = trails[x].len();
             let col_trails = &mut trails[x];
             if col_trails_len == 0 {
@@ -199,7 +246,7 @@ impl App {
             } else {
                 let i = col_trails_len - 1;
                 if col_trails[i].0 == 0 {
-                    if (rand::random::<f64>() < Self::TRAIL_PROBABILITY_END && Self::MIN_TRAIL_HEIGHT < col_trails[i].1 + 1) || col_trails[i].1 + 1 >= Self::MAX_TRAIL_HEIGHT {
+                    if (rand::random::<f64>() < Self::TRAIL_PROBABILITY_END && Self::MIN_TRAIL_HEIGHT < col_trails[i].1 + 1) || (col_trails[i].1 + 1 >= Self::MAX_TRAIL_HEIGHT || col_trails[i].1 + 1 >= height) {
                         increment_start(stdout, col_trails, x, i)?;
                     }
                     if col_trails[i].1 + 1 < height {
