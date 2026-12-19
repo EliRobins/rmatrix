@@ -140,7 +140,7 @@ impl App {
     const MAX_TRAIL_HEIGHT: usize = 23;
     const TRAIL_PROBABILITY_START: f64 = 0.05;
     const TRAIL_PROBABILITY_END:   f64 = 0.1;
-    pub const DEBUG: bool = true;
+    pub const DEBUG: bool = false;
 
     pub fn new(width: u16, tps: f64) -> Self {
         Self {
