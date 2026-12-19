@@ -27,11 +27,11 @@ impl CleanUp {
     }
 }
 
-/*impl Drop for CleanUp {
+impl Drop for CleanUp {
     fn drop(&mut self) {
         let mut stdout = io::stdout();
         stdout.execute(cursor::Show).expect("Failed to show cursor.");
         stdout.execute(terminal::LeaveAlternateScreen).expect("Failed to leave alternate screen.");
         terminal::disable_raw_mode().expect("Failed to disable raw mode.");
     }
-}*/
+}
