@@ -37,7 +37,7 @@ fn main() -> io::Result<()> {
             
             match event {
                 Event::Key(key_event) => {
-                    let should_quit = process_keypress(key_event.code);
+                    let should_quit = process_keypress(key_event.code, &mut app);
                     if should_quit { break; }
                 },
                 Event::Resize(width, height) => {
