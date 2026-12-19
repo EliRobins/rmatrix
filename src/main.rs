@@ -19,7 +19,7 @@ use crossterm::{
 };
 
 const POLL_RATE: Duration = Duration::from_millis(16);
-const TPS: f64 = 10.0;
+const INITIAL_TPS: f64 = 20.0;
 
 fn main() -> io::Result<()> {
     let stdout = io::stdout();
@@ -29,7 +29,7 @@ fn main() -> io::Result<()> {
 
     let size = terminal::size()?;
     
-    let mut app = App::new(size.0, TPS);
+    let mut app = App::new(size.0, INITIAL_TPS);
 
     loop {
         if poll(POLL_RATE)? {
