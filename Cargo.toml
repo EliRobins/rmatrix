@@ -6,4 +6,4 @@ edition = "2024"
 [dependencies]
 crossterm = "0.29.0"
 rand = "0.10.4"
-timer = { path = "/home/eli/coding/rust/projects/libs/timer" }
+timer = { git = "https://github.com/EliRobins/rust-timer-lib" }

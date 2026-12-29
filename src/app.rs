@@ -30,7 +30,7 @@ pub fn process_keypress(key_code: KeyCode, stdout: &Stdout, app: &mut App) -> io
             app.state.rainbow = !app.state.rainbow;
         },
         KeyCode::Char('[') => {
-            let new_target_tps = f64::max(app.timer.get_target_tps() - TPS_INCREMENT, 5.0);
+            let new_target_tps = f64::max(app.timer.get_target_tps() - TPS_INCREMENT, 10.0);
             app.set_tps(new_target_tps);
         },
         KeyCode::Char(']') => {
@@ -76,7 +76,7 @@ fn screen_bounded_move(mut stdout: &Stdout, x: u16, y: u16) -> io::Result<bool> 
 
 fn init_trails(width: u16) -> Vec<Vec<(usize, usize)>> {
     let mut trails = Vec::new();
-    trails.resize_with(width as usize, || Vec::new());
+    trails.resize_with(width as usize, Vec::new);
     trails
 }
 
@@ -103,7 +103,7 @@ fn write_char(mut stdout: &Stdout, ch: char, x: usize, y: usize, color: Color) -
 }
 
 fn write_random_char(stdout: &Stdout, x: usize, y: usize, buffer: &mut Vec<(char, usize, usize, Color)>, rainbow: bool) -> io::Result<()> {
-    let ch = rand_char(33, 127) as char;
+    let ch = rand_char(33, 127);
     let color = match rainbow {
         true => rand_color((100, 100, 100), (200, 200, 200)),
         false => colors::DEFAULT_LETTER_COLOR
@@ -116,13 +116,13 @@ fn write_blank(stdout: &Stdout, x: usize, y: usize) -> io::Result<()> {
     write_char(stdout, ' ', x, y, colors::DEFAULT_LETTER_COLOR)
 }
 
-fn increment_start(stdout: &Stdout, col_trails: &mut Vec<(usize, usize)>, x: usize, i: usize) -> io::Result<()> {
+fn increment_start(stdout: &Stdout, col_trails: &mut[(usize, usize)], x: usize, i: usize) -> io::Result<()> {
     write_blank(stdout, x, col_trails[i].0)?;
     col_trails[i].0 += 1;
     Ok(())
 }
 
-fn increment_end(stdout: &Stdout, col_trails: &mut Vec<(usize, usize)>, x: usize, i: usize, buffer: &mut Vec<(char, usize, usize, Color)>, rainbow: bool) -> io::Result<()> {
+fn increment_end(stdout: &Stdout, col_trails: &mut [(usize, usize)], x: usize, i: usize, buffer: &mut Vec<(char, usize, usize, Color)>, rainbow: bool) -> io::Result<()> {
     col_trails[i].1 += 1;
     write_random_char(stdout, x, col_trails[i].1, buffer, rainbow)?;
     Ok(())
@@ -164,7 +164,7 @@ impl App {
         use std::iter;
 
         for (s, x, y, color) in self.debug_text.clone() {
-            draw_text(stdout, iter::repeat(' ').take(s.len()).collect::<String>(), x as u16, y as u16, color)?;
+            draw_text(stdout, iter::repeat_n(' ', s.len()).collect::<String>(), x as u16, y as u16, color)?;
         }
 
         Ok(())
@@ -186,13 +186,13 @@ impl App {
             }
         }
 
-        for x in 0..width {
-            for i in (0..trails[x].len()).rev() {
-                if trails[x][i].1 + 1 > height {
-                    trails[x][i].1 = height - 1
+        for trail in trails.iter_mut().take(width) {
+            for i in (0..trail.len()).rev() {
+                if trail[i].1 + 1 > height {
+                    trail[i].1 = height - 1
                 }
-                if trails[x][i].0 + 1 > height {
-                    trails[x].remove(i);
+                if trail[i].0 + 1 > height {
+                    trail.remove(i);
                 }
             }
         }
@@ -211,7 +211,7 @@ impl App {
     }
 
     pub fn tick(&mut self) -> bool {
-        if self.timer.try_get_tick() {
+        if self.timer.try_recv_tick() {
             self.timer.send_tick();
             return true;
         }
